@@ -4,77 +4,71 @@ import { useEffect, useState } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { signInWithPopup, GoogleAuthProvider, onAuthStateChanged } from "firebase/auth"
-import { doc, getDoc } from "firebase/firestore"
-import { auth, db } from "@/lib/firebase"
+import { createClient } from "@/lib/supabase/client"
+import { getHostel } from "@/lib/hostels"
 import { Loader2 } from "lucide-react"
 
-const hostelInfo = {
-  "hostel-1-bs-boys": {
-    name: "Hostel 1 - BS Boys",
-    collection: "users_hostel1_boys",
-    icon: "🏠",
-  },
-  "hostel-2-ms-phd-boys": {
-    name: "Hostel 2 - MS & PhD Boys",
-    collection: "users_hostel2_boys",
-    icon: "🏢",
-  },
-  "hostel-3-bsms-girls": {
-    name: "Hostel 3 - BSMS Wing",
-    collection: "users_hostel3_bsms_girls",
-    icon: "🏘️",
-  },
-  "hostel-3-phd-girls": {
-    name: "Hostel 3 - PhD Wing",
-    collection: "users_hostel3_phd_girls",
-    icon: "🏛️",
-  },
-}
+const ALLOWED_EMAIL_DOMAIN = "@students.iiserpune.ac.in"
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
   const [error, setError] = useState("")
-  const [user, setUser] = useState(null)
 
   const router = useRouter()
   const params = useParams()
   const hostelSlug = params.hostel as string
-
-  const hostel = hostelInfo[hostelSlug as keyof typeof hostelInfo]
-
-  // Listen to auth state changes
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setUser(user)
-      setAuthLoading(false)
-
-      if (user && hostel) {
-        // User is signed in, check if profile exists
-        try {
-          const userDoc = await getDoc(doc(db, hostel.collection, user.uid))
-
-          if (userDoc.exists()) {
-            router.push(`/${hostelSlug}/browse`)
-          } else {
-            router.push(`/${hostelSlug}/profile/create`)
-          }
-        } catch (error) {
-          console.error("Error checking user profile:", error)
-          setError("Failed to check user profile. Please try again.")
-        }
-      }
-    })
-
-    return () => unsubscribe()
-  }, [hostel, hostelSlug, router])
+  const hostel = getHostel(hostelSlug)
 
   useEffect(() => {
     if (!hostel) {
       router.push("/")
+      return
     }
-  }, [hostel, router])
+
+    const supabase = createClient()
+
+    const checkSessionAndRedirect = async (userId: string, email: string | undefined) => {
+      if (!email?.endsWith(ALLOWED_EMAIL_DOMAIN)) {
+        setError(`Only ${ALLOWED_EMAIL_DOMAIN} accounts can sign in.`)
+        await supabase.auth.signOut()
+        setAuthLoading(false)
+        return
+      }
+
+      try {
+        const { data: profile } = await supabase.from("profiles").select("id").eq("id", userId).maybeSingle()
+
+        if (profile) {
+          router.push(`/${hostelSlug}/browse`)
+        } else {
+          router.push(`/${hostelSlug}/profile/create`)
+        }
+      } catch (err) {
+        console.error("Error checking user profile:", err)
+        setError("Failed to check user profile. Please try again.")
+        setAuthLoading(false)
+      }
+    }
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        checkSessionAndRedirect(session.user.id, session.user.email)
+      } else {
+        setAuthLoading(false)
+      }
+    })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        checkSessionAndRedirect(session.user.id, session.user.email)
+      }
+    })
+
+    return () => subscription.unsubscribe()
+  }, [hostel, hostelSlug, router])
 
   const handleGoogleSignIn = async () => {
     if (!hostel) return
@@ -82,26 +76,24 @@ export default function LoginPage() {
     setLoading(true)
     setError("")
 
-    try {
-      const provider = new GoogleAuthProvider()
-      provider.addScope("email")
-      provider.addScope("profile")
+    const supabase = createClient()
 
-      await signInWithPopup(auth, provider)
-      // The onAuthStateChanged listener will handle the redirect
-    } catch (error: any) {
-      console.error("Login error:", error)
+    const { error: signInError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=/${hostelSlug}/login`,
+        queryParams: {
+          hd: "students.iiserpune.ac.in",
+        },
+      },
+    })
 
-      if (error.code === "auth/popup-closed-by-user") {
-        setError("Sign-in was cancelled. Please try again.")
-      } else if (error.code === "auth/popup-blocked") {
-        setError("Popup was blocked. Please allow popups and try again.")
-      } else {
-        setError("Failed to sign in. Please try again.")
-      }
-    } finally {
+    if (signInError) {
+      console.error("Login error:", signInError)
+      setError("Failed to sign in. Please try again.")
       setLoading(false)
     }
+    // On success the browser navigates away to Google, then to /auth/callback.
   }
 
   if (authLoading) {
@@ -161,7 +153,8 @@ export default function LoginPage() {
 
           <div className="text-center">
             <p className="text-sm text-gray-600">
-              By signing in, you agree to our terms of service and privacy policy.
+              Only {ALLOWED_EMAIL_DOMAIN} accounts can sign in. By signing in, you agree to our terms of service and
+              privacy policy.
             </p>
           </div>
         </CardContent>

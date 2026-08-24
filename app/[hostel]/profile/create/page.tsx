@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { onAuthStateChanged } from "firebase/auth"
-import { auth } from "@/lib/firebase"
+import { createClient } from "@/lib/supabase/client"
+import { getHostel } from "@/lib/hostels"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -15,33 +15,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react"
-
-const hostelInfo = {
-  "hostel-1-bs-boys": {
-    name: "Hostel 1 - BS Boys",
-    collection: "users_hostel1_boys",
-    allowedPrograms: ["BS"],
-    gender: "Male",
-  },
-  "hostel-2-ms-phd-boys": {
-    name: "Hostel 2 - MS & PhD Boys",
-    collection: "users_hostel2_boys",
-    allowedPrograms: ["MS", "PhD"],
-    gender: "Male",
-  },
-  "hostel-3-bsms-girls": {
-    name: "Hostel 3 - BSMS Wing",
-    collection: "users_hostel3_bsms_girls",
-    allowedPrograms: ["BSMS"],
-    gender: "Female",
-  },
-  "hostel-3-phd-girls": {
-    name: "Hostel 3 - PhD Wing",
-    collection: "users_hostel3_phd_girls",
-    allowedPrograms: ["PhD"],
-    gender: "Female",
-  },
-}
 
 const branches = ["ECS", "HSS", "Mathematics", "Physics", "Biology", "Chemistry", "Data Science"]
 
@@ -59,7 +32,7 @@ const clubs = [
 ]
 
 export default function ProfileCreatePage() {
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState<{ id: string; email?: string } | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const router = useRouter()
   const params = useParams()
@@ -132,22 +105,33 @@ export default function ProfileCreatePage() {
     ],
   })
 
-  const hostel = hostelInfo[hostelSlug as keyof typeof hostelInfo]
+  const hostel = getHostel(hostelSlug)
   const totalSteps = 9
   const progress = (currentStep / totalSteps) * 100
 
   // Listen to auth state changes
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUser(user)
-      setAuthLoading(false)
+    const supabase = createClient()
 
-      if (!user) {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null)
+      setAuthLoading(false)
+      if (!session?.user) {
         router.push(`/${hostelSlug}/login`)
       }
     })
 
-    return () => unsubscribe()
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+      setAuthLoading(false)
+      if (!session?.user) {
+        router.push(`/${hostelSlug}/login`)
+      }
+    })
+
+    return () => subscription.unsubscribe()
   }, [router, hostelSlug])
 
   useEffect(() => {
@@ -179,13 +163,12 @@ export default function ProfileCreatePage() {
     try {
       const profileData = {
         ...formData,
-        uid: user.uid,
-        email: user.email,
         gender: hostel.gender,
         isLookingForRoommate: formData.lookingForChange,
       }
 
-      // Call API to create profile with AI processing
+      // Call API to create profile with AI processing.
+      // Identity (id/email) is derived server-side from the verified session, not sent here.
       const response = await fetch("/api/profile/create", {
         method: "POST",
         headers: {
@@ -193,8 +176,7 @@ export default function ProfileCreatePage() {
         },
         body: JSON.stringify({
           profileData,
-          hostelCollection: hostel.collection,
-          userId: user.uid,
+          hostelId: hostelSlug,
         }),
       })
 

@@ -2,9 +2,8 @@
 
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { onAuthStateChanged } from "firebase/auth"
-import { auth, db } from "@/lib/firebase"
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore"
+import { createClient } from "@/lib/supabase/client"
+import { getHostel } from "@/lib/hostels"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
@@ -15,26 +14,7 @@ import { Separator } from "@/components/ui/separator"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Filter, User, Copy, ChevronDown, ChevronUp, Loader2 } from "lucide-react"
-import { calculateComprehensiveMatch, type MatchResult } from "@/lib/matching-algorithm"
-
-const hostelInfo = {
-  "hostel-1-bs-boys": {
-    name: "Hostel 1 - BS Boys",
-    collection: "users_hostel1_boys",
-  },
-  "hostel-2-ms-phd-boys": {
-    name: "Hostel 2 - MS & PhD Boys",
-    collection: "users_hostel2_boys",
-  },
-  "hostel-3-bsms-girls": {
-    name: "Hostel 3 - BSMS Wing",
-    collection: "users_hostel3_bsms_girls",
-  },
-  "hostel-3-phd-girls": {
-    name: "Hostel 3 - PhD Wing",
-    collection: "users_hostel3_phd_girls",
-  },
-}
+import type { MatchResult } from "@/lib/matching-algorithm"
 
 const branches = ["ECS", "HSS", "Mathematics", "Physics", "Biology", "Chemistry", "Data Science"]
 const years = [
@@ -50,32 +30,10 @@ const years = [
 ]
 const floors = ["Ground", "1st", "2nd", "3rd"]
 
-interface UserProfile {
-  uid: string
-  name: string
-  whatsapp: string
-  program: string
-  yearOfStudy: string
-  branch: string
-  currentHostelBlock: string
-  currentRoomNumber: string
-  additionalDetails: string
-  additionalDetailsEmbedding?: number[]
-  aiExtractedKeywords?: string[]
-  wakeUpTime: string
-  sleepTime: string
-  studyLocation: string
-  studyStyle: string
-  cleanliness: string
-  floorLevel: string
-  matchingPriority: string[]
-  isLookingForRoommate: boolean
-}
-
 export default function BrowsePage() {
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState<{ id: string } | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
+  const [currentUserName, setCurrentUserName] = useState<string>("")
   const [loadingUsers, setLoadingUsers] = useState(true)
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set())
   const [showFilters, setShowFilters] = useState(false)
@@ -90,23 +48,22 @@ export default function BrowsePage() {
   const params = useParams()
   const hostelSlug = params.hostel as string
 
-  const hostel = hostelInfo[hostelSlug as keyof typeof hostelInfo]
+  const hostel = getHostel(hostelSlug)
 
   const [matches, setMatches] = useState<MatchResult[]>([])
   const [filteredMatches, setFilteredMatches] = useState<MatchResult[]>([])
 
   // Listen to auth state changes
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUser(user)
-      setAuthLoading(false)
+    const supabase = createClient()
 
-      if (!user) {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ? { id: session.user.id } : null)
+      setAuthLoading(false)
+      if (!session?.user) {
         router.push(`/${hostelSlug}/login`)
       }
     })
-
-    return () => unsubscribe()
   }, [router, hostelSlug])
 
   useEffect(() => {
@@ -116,57 +73,35 @@ export default function BrowsePage() {
   }, [hostel, router])
 
   useEffect(() => {
-    const fetchCurrentUser = async () => {
+    const fetchMatches = async () => {
       if (!user || !hostel) return
-
-      try {
-        const userDoc = await getDoc(doc(db, hostel.collection, user.uid))
-        if (userDoc.exists()) {
-          setCurrentUser(userDoc.data() as UserProfile)
-        } else {
-          router.push(`/${hostelSlug}/profile/create`)
-        }
-      } catch (error) {
-        console.error("Error fetching current user:", error)
-      }
-    }
-
-    if (user && hostel) {
-      fetchCurrentUser()
-    }
-  }, [user, hostel, router, hostelSlug])
-
-  useEffect(() => {
-    const fetchUsers = async () => {
-      if (!user || !hostel || !currentUser) return
 
       setLoadingUsers(true)
       try {
-        const q = query(collection(db, hostel.collection), where("isLookingForRoommate", "==", true))
-        const querySnapshot = await getDocs(q)
-        const usersList: UserProfile[] = []
+        const response = await fetch("/api/matches")
 
-        querySnapshot.forEach((doc) => {
-          if (doc.id !== user.uid) {
-            usersList.push(doc.data() as UserProfile)
-          }
-        })
+        if (response.status === 404) {
+          router.push(`/${hostelSlug}/profile/create`)
+          return
+        }
 
-        // Calculate comprehensive matches using AI
-        const matchResults = await calculateComprehensiveMatch(currentUser, usersList)
-        setMatches(matchResults)
-        setFilteredMatches(matchResults)
+        if (!response.ok) {
+          throw new Error("Failed to fetch matches")
+        }
+
+        const result = await response.json()
+        setCurrentUserName(result.currentUser?.name ?? "")
+        setMatches(result.matches ?? [])
+        setFilteredMatches(result.matches ?? [])
       } catch (error) {
-        console.error("Error fetching users:", error)
+        console.error("Error fetching matches:", error)
       } finally {
         setLoadingUsers(false)
       }
     }
 
-    if (currentUser) {
-      fetchUsers()
-    }
-  }, [user, hostel, currentUser])
+    fetchMatches()
+  }, [user, hostel, router, hostelSlug])
 
   const applyFilters = () => {
     let filtered = [...matches]
@@ -180,7 +115,9 @@ export default function BrowsePage() {
     }
 
     if (floorFilter.length > 0) {
-      filtered = filtered.filter((user) => floorFilter.includes(user.floorLevel))
+      // Pre-existing behavior: MatchResult carries no floorLevel field, so this always empties
+      // the list once a floor is checked. Not touched - out of scope for the backend migration.
+      filtered = filtered.filter((match) => floorFilter.includes((match as any).floorLevel))
     }
 
     filtered.sort((a, b) => {
@@ -223,6 +160,12 @@ export default function BrowsePage() {
     return "bg-red-500"
   }
 
+  const handleLogout = async () => {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    router.push("/")
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -251,9 +194,9 @@ export default function BrowsePage() {
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="flex items-center gap-2 bg-transparent">
                   <Avatar className="w-6 h-6">
-                    <AvatarFallback>{currentUser?.name?.charAt(0) || "U"}</AvatarFallback>
+                    <AvatarFallback>{currentUserName?.charAt(0) || "U"}</AvatarFallback>
                   </Avatar>
-                  Hi, {currentUser?.name || "User"}
+                  Hi, {currentUserName || "User"}
                   <User className="w-4 h-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -266,7 +209,7 @@ export default function BrowsePage() {
                 </DropdownMenuItem>
                 <DropdownMenuItem>Stop Looking</DropdownMenuItem>
                 <Separator />
-                <DropdownMenuItem onClick={() => auth.signOut()}>Logout</DropdownMenuItem>
+                <DropdownMenuItem onClick={handleLogout}>Logout</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

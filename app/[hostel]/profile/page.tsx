@@ -2,9 +2,8 @@
 
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { useAuthState } from "react-firebase-hooks/auth"
-import { auth, db } from "@/lib/firebase"
-import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore"
+import { createClient } from "@/lib/supabase/client"
+import { getHostel } from "@/lib/hostels"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
@@ -13,27 +12,8 @@ import { Badge } from "@/components/ui/badge"
 import { ArrowLeft, Edit, Trash2, Loader2 } from "lucide-react"
 import Link from "next/link"
 
-const hostelInfo = {
-  "hostel-1-bs-boys": {
-    name: "Hostel 1 - BS Boys",
-    collection: "users_hostel1_boys",
-  },
-  "hostel-2-ms-phd-boys": {
-    name: "Hostel 2 - MS & PhD Boys",
-    collection: "users_hostel2_boys",
-  },
-  "hostel-3-bsms-girls": {
-    name: "Hostel 3 - BSMS Wing",
-    collection: "users_hostel3_bsms_girls",
-  },
-  "hostel-3-phd-girls": {
-    name: "Hostel 3 - PhD Wing",
-    collection: "users_hostel3_phd_girls",
-  },
-}
-
 interface UserProfile {
-  uid: string
+  id: string
   name: string
   whatsapp: string
   program: string
@@ -76,7 +56,8 @@ interface UserProfile {
 }
 
 export default function ProfilePage() {
-  const [user, loading] = useAuthState(auth)
+  const [user, setUser] = useState<{ id: string } | null>(null)
+  const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
   const [updating, setUpdating] = useState(false)
@@ -86,13 +67,19 @@ export default function ProfilePage() {
   const params = useParams()
   const hostelSlug = params.hostel as string
 
-  const hostel = hostelInfo[hostelSlug as keyof typeof hostelInfo]
+  const hostel = getHostel(hostelSlug)
 
   useEffect(() => {
-    if (!loading && !user) {
-      router.push(`/${hostelSlug}/login`)
-    }
-  }, [user, loading, router, hostelSlug])
+    const supabase = createClient()
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ? { id: session.user.id } : null)
+      setLoading(false)
+      if (!session?.user) {
+        router.push(`/${hostelSlug}/login`)
+      }
+    })
+  }, [router, hostelSlug])
 
   useEffect(() => {
     if (!hostel) {
@@ -104,10 +91,14 @@ export default function ProfilePage() {
     const fetchProfile = async () => {
       if (!user || !hostel) return
 
+      const supabase = createClient()
       try {
-        const userDoc = await getDoc(doc(db, hostel.collection, user.uid))
-        if (userDoc.exists()) {
-          setProfile(userDoc.data() as UserProfile)
+        const { data, error } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle()
+
+        if (error) throw error
+
+        if (data) {
+          setProfile(data as UserProfile)
         } else {
           router.push(`/${hostelSlug}/profile/create`)
         }
@@ -126,11 +117,14 @@ export default function ProfilePage() {
 
     setUpdating(true)
     try {
+      const supabase = createClient()
       const newStatus = !profile.isLookingForRoommate
-      await updateDoc(doc(db, hostel.collection, user.uid), {
-        isLookingForRoommate: newStatus,
-        lastActive: new Date(),
-      })
+      const { error } = await supabase
+        .from("profiles")
+        .update({ isLookingForRoommate: newStatus, lastActive: new Date().toISOString() })
+        .eq("id", user.id)
+
+      if (error) throw error
       setProfile({ ...profile, isLookingForRoommate: newStatus })
     } catch (error) {
       console.error("Error updating status:", error)
@@ -145,7 +139,9 @@ export default function ProfilePage() {
 
     setDeleting(true)
     try {
-      await deleteDoc(doc(db, hostel.collection, user.uid))
+      const supabase = createClient()
+      const { error } = await supabase.from("profiles").delete().eq("id", user.id)
+      if (error) throw error
       router.push("/")
     } catch (error) {
       console.error("Error deleting profile:", error)
@@ -384,7 +380,7 @@ export default function ProfilePage() {
               <div>
                 <Label className="text-sm font-medium text-gray-500">Club Memberships</Label>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {profile.clubMemberships.map((club, index) => (
+                  {(profile.clubMemberships ?? []).map((club, index) => (
                     <Badge key={index} variant="secondary">
                       {club}
                     </Badge>
@@ -463,7 +459,7 @@ export default function ProfilePage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
-                {profile.matchingPriority.map((priority, index) => (
+                {(profile.matchingPriority ?? []).map((priority, index) => (
                   <div key={priority} className="flex items-center p-3 bg-gray-50 rounded-lg">
                     <span className="font-medium text-indigo-600 mr-3">{index + 1}.</span>
                     <span>{priority}</span>

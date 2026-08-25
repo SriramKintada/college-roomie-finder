@@ -1,44 +1,41 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/firebase"
-import { doc, setDoc } from "firebase/firestore"
-import { generateEmbedding, extractKeywords } from "@/lib/ai-matching"
+import { createClient } from "@/lib/supabase/server"
+
+const ALLOWED_EMAIL_DOMAIN = "@students.iiserpune.ac.in"
 
 export async function POST(request: NextRequest) {
   try {
-    const { profileData, hostelCollection, userId } = await request.json()
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
 
-    // Generate embedding and extract keywords for additional details
-    let embedding: number[] = []
-    let extractedKeywords: string[] = []
-
-    if (profileData.additionalDetails && profileData.additionalDetails.trim()) {
-      try {
-        // Generate embedding vector
-        embedding = await generateEmbedding(profileData.additionalDetails)
-
-        // Extract key themes/interests using Gemini
-        extractedKeywords = await extractKeywords(profileData.additionalDetails)
-      } catch (aiError) {
-        console.error("AI processing error:", aiError)
-        // Continue without AI features if they fail
-      }
+    if (!user || !user.email?.endsWith(ALLOWED_EMAIL_DOMAIN)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    // Save to Firestore with AI data
-    const userDoc = {
-      ...profileData,
-      additionalDetailsEmbedding: embedding,
-      aiExtractedKeywords: extractedKeywords,
-      createdAt: new Date(),
-      lastActive: new Date(),
+    const { profileData, hostelId } = await request.json()
+
+    // Drop any client-supplied identity fields - the verified session is the only source of truth.
+    const { uid: _uid, email: _email, id: _id, hostelId: _hostelId, ...restProfileData } = profileData ?? {}
+
+    const row = {
+      ...restProfileData,
+      id: user.id,
+      email: user.email,
+      hostelId,
+      createdAt: new Date().toISOString(),
+      lastActive: new Date().toISOString(),
     }
 
-    await setDoc(doc(db, hostelCollection, userId), userDoc)
+    const { error } = await supabase.from("profiles").upsert(row)
 
-    return NextResponse.json({
-      success: true,
-      aiProcessed: embedding.length > 0,
-    })
+    if (error) {
+      console.error("Supabase upsert error:", error)
+      return NextResponse.json({ error: "Failed to create profile" }, { status: 500 })
+    }
+
+    return NextResponse.json({ success: true })
   } catch (error) {
     console.error("Profile creation error:", error)
     return NextResponse.json({ error: "Failed to create profile" }, { status: 500 })

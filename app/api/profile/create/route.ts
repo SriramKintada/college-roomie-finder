@@ -1,6 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
-import { generateEmbedding, extractKeywords } from "@/lib/ai-matching"
 
 const ALLOWED_EMAIL_DOMAIN = "@students.iiserpune.ac.in"
 
@@ -20,26 +19,11 @@ export async function POST(request: NextRequest) {
     // Drop any client-supplied identity fields - the verified session is the only source of truth.
     const { uid: _uid, email: _email, id: _id, hostelId: _hostelId, ...restProfileData } = profileData ?? {}
 
-    let embedding: number[] = []
-    let extractedKeywords: string[] = []
-
-    if (restProfileData.additionalDetails && restProfileData.additionalDetails.trim()) {
-      try {
-        embedding = await generateEmbedding(restProfileData.additionalDetails)
-        extractedKeywords = await extractKeywords(restProfileData.additionalDetails)
-      } catch (aiError) {
-        console.error("AI processing error:", aiError)
-        // Continue without AI features if they fail
-      }
-    }
-
     const row = {
       ...restProfileData,
       id: user.id,
       email: user.email,
       hostelId,
-      additionalDetailsEmbedding: embedding.length > 0 ? embedding : null,
-      aiExtractedKeywords: extractedKeywords,
       createdAt: new Date().toISOString(),
       lastActive: new Date().toISOString(),
     }
@@ -51,10 +35,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to create profile" }, { status: 500 })
     }
 
-    return NextResponse.json({
-      success: true,
-      aiProcessed: embedding.length > 0,
-    })
+    return NextResponse.json({ success: true })
   } catch (error) {
     console.error("Profile creation error:", error)
     return NextResponse.json({ error: "Failed to create profile" }, { status: 500 })

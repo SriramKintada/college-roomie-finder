@@ -42,7 +42,7 @@ export async function GET() {
       return NextResponse.json({ error: "Failed to fetch candidates" }, { status: 500 })
     }
 
-    // matching-algorithm.ts / ai-matching.ts key everything off `.uid` - map the Postgres `id` PK onto it.
+    // matching-algorithm.ts keys everything off `.uid` - map the Postgres `id` PK onto it.
     const currentUser = { ...currentProfile, uid: currentProfile.id }
     const candidateUsers = (candidates ?? []).map((c) => ({ ...c, uid: c.id }))
 

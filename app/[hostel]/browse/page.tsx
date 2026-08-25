@@ -397,13 +397,6 @@ export default function BrowsePage() {
                             ))}
                           </div>
 
-                          {match.aiInsights.length > 0 && (
-                            <div className="mb-3">
-                              <Badge variant="outline" className="text-blue-700 bg-blue-50">
-                                {match.aiInsights[0]}
-                              </Badge>
-                            </div>
-                          )}
                         </div>
 
                         <Button variant="outline" onClick={() => toggleCardExpansion(match.userId)}>
@@ -482,21 +475,6 @@ export default function BrowsePage() {
                               </div>
 
                               <div className="flex items-center justify-between">
-                                <span className="text-sm">AI Interest Match:</span>
-                                <div className="flex items-center gap-2">
-                                  <div className="w-24 bg-gray-200 rounded-full h-2">
-                                    <div
-                                      className={`h-2 rounded-full ${match.breakdownScores.aiSimilarity > 70 ? "bg-blue-500" : match.breakdownScores.aiSimilarity > 40 ? "bg-blue-300" : "bg-gray-400"}`}
-                                      style={{ width: `${match.breakdownScores.aiSimilarity}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-sm font-medium">
-                                    {Math.round(match.breakdownScores.aiSimilarity)}%
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center justify-between">
                                 <span className="text-sm">Lifestyle:</span>
                                 <div className="flex items-center gap-2">
                                   <div className="w-24 bg-gray-200 rounded-full h-2">
@@ -510,22 +488,38 @@ export default function BrowsePage() {
                                   </span>
                                 </div>
                               </div>
-                            </div>
-                          </div>
 
-                          {/* All AI insights */}
-                          {match.aiInsights.length > 1 && (
-                            <div className="mt-6">
-                              <h4 className="font-semibold mb-3">AI Compatibility Insights</h4>
-                              <div className="space-y-2">
-                                {match.aiInsights.map((insight, i) => (
-                                  <div key={i} className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                                    <p className="text-sm text-blue-800">{insight}</p>
+                              <div className="flex items-center justify-between">
+                                <span className="text-sm">Social Activities:</span>
+                                <div className="flex items-center gap-2">
+                                  <div className="w-24 bg-gray-200 rounded-full h-2">
+                                    <div
+                                      className={`h-2 rounded-full ${match.breakdownScores.socialActivities > 70 ? "bg-green-500" : match.breakdownScores.socialActivities > 40 ? "bg-yellow-500" : "bg-red-500"}`}
+                                      style={{ width: `${match.breakdownScores.socialActivities}%` }}
+                                    />
                                   </div>
-                                ))}
+                                  <span className="text-sm font-medium">
+                                    {Math.round(match.breakdownScores.socialActivities)}%
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between">
+                                <span className="text-sm">Room Location:</span>
+                                <div className="flex items-center gap-2">
+                                  <div className="w-24 bg-gray-200 rounded-full h-2">
+                                    <div
+                                      className={`h-2 rounded-full ${match.breakdownScores.roomLocation > 70 ? "bg-green-500" : match.breakdownScores.roomLocation > 40 ? "bg-yellow-500" : "bg-red-500"}`}
+                                      style={{ width: `${match.breakdownScores.roomLocation}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-sm font-medium">
+                                    {Math.round(match.breakdownScores.roomLocation)}%
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          )}
+                          </div>
 
                           {/* Conflict points */}
                           {match.conflictPoints.length > 0 && (

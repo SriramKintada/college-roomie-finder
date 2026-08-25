@@ -1,7 +1,6 @@
 -- Roomie-Finder backend schema (Supabase Postgres)
 -- Applied once via the Supabase Management API during the Firebase -> Supabase migration.
 
-create extension if not exists vector;
 
 create table if not exists hostels (
   id text primary key,
@@ -69,8 +68,6 @@ create table if not exists profiles (
   "stayDuration" text,
   "additionalDetails" text,
   "matchingPriority" text[] default '{}',
-  "additionalDetailsEmbedding" vector(768),
-  "aiExtractedKeywords" text[] default '{}',
   "createdAt" timestamptz not null default now(),
   "lastActive" timestamptz not null default now()
 );

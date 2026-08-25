@@ -1,5 +1,3 @@
-import { findSemanticMatches, generateAIInsights } from "./ai-matching"
-
 export interface MatchResult {
   userId: string
   name: string
@@ -17,11 +15,9 @@ export interface MatchResult {
     socialActivities: number
     roomLocation: number
     sameDomain: number
-    aiSimilarity: number
   }
   matchReasons: string[]
   conflictPoints: string[]
-  aiInsights: string[]
 }
 
 export function getUserPriorityWeights(priorities: string[]): Record<string, number> {
@@ -49,9 +45,6 @@ export function getUserPriorityWeights(priorities: string[]): Record<string, num
         break
       case "Room Location Preferences":
         weights.roomLocation = weight
-        break
-      case "Similar Interests":
-        weights.aiSimilarity = weight
         break
     }
   })
@@ -321,14 +314,45 @@ function generateMatchInsights(
     }
   }
 
+  // Social activities
+  if (breakdown.socialActivities > 80) {
+    if (currentUser.weekendPlans === candidate.weekendPlans) {
+      reasons.push("Similar weekend plans")
+    }
+    if (currentUser.messTiming === candidate.messTiming) {
+      reasons.push("Same mess timing")
+    }
+  } else if (breakdown.socialActivities < 40) {
+    if (
+      currentUser.sportsParticipation !== candidate.sportsParticipation &&
+      currentUser.sportsParticipation !== "Doesn't Matter" &&
+      candidate.sportsParticipation !== "Doesn't Matter"
+    ) {
+      conflicts.push("Different social activity levels")
+    }
+  }
+
+  // Room location
+  if (breakdown.roomLocation > 80) {
+    if (currentUser.floorLevel === candidate.floorLevel && currentUser.floorLevel !== "Any") {
+      reasons.push("Same floor preference")
+    }
+    if (currentUser.roomOrientation === candidate.roomOrientation && currentUser.roomOrientation !== "Any") {
+      reasons.push("Matching room orientation preference")
+    }
+  } else if (breakdown.roomLocation < 40) {
+    if (
+      currentUser.nearBathroom !== candidate.nearBathroom &&
+      currentUser.nearBathroom !== "Doesn't Matter" &&
+      candidate.nearBathroom !== "Doesn't Matter"
+    ) {
+      conflicts.push("Different room-location preferences")
+    }
+  }
+
   // Same domain
   if (breakdown.sameDomain === 100) {
     reasons.push("Same academic branch")
-  }
-
-  // AI similarity
-  if (breakdown.aiSimilarity > 70) {
-    reasons.push("Similar interests detected by AI")
   }
 
   return { reasons: reasons.slice(0, 5), conflicts: conflicts.slice(0, 3) }
@@ -336,13 +360,6 @@ function generateMatchInsights(
 
 export async function calculateComprehensiveMatch(currentUser: any, candidateUsers: any[]): Promise<MatchResult[]> {
   const results: MatchResult[] = []
-
-  // Get AI semantic scores
-  const semanticScores = await findSemanticMatches(
-    currentUser.additionalDetailsEmbedding || [],
-    currentUser.aiExtractedKeywords || [],
-    candidateUsers,
-  )
 
   for (const candidate of candidateUsers) {
     const breakdown = {
@@ -352,7 +369,6 @@ export async function calculateComprehensiveMatch(currentUser: any, candidateUse
       socialActivities: calculateSocialMatch(currentUser, candidate),
       roomLocation: calculateLocationMatch(currentUser, candidate),
       sameDomain: currentUser.branch === candidate.branch ? 100 : 0,
-      aiSimilarity: (semanticScores.get(candidate.uid) || 0) * 100,
     }
 
     // Apply user's priority weights
@@ -372,9 +388,6 @@ export async function calculateComprehensiveMatch(currentUser: any, candidateUse
     // Generate match insights
     const { reasons, conflicts } = generateMatchInsights(currentUser, candidate, breakdown)
 
-    // AI-specific insights
-    const aiInsights = await generateAIInsights(currentUser, candidate, breakdown.aiSimilarity)
-
     results.push({
       userId: candidate.uid,
       name: candidate.name,
@@ -388,7 +401,6 @@ export async function calculateComprehensiveMatch(currentUser: any, candidateUse
       breakdownScores: breakdown,
       matchReasons: reasons,
       conflictPoints: conflicts,
-      aiInsights,
     })
   }
 

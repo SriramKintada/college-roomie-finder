@@ -101,7 +101,6 @@ export default function ProfileCreatePage() {
       "Lifestyle Compatibility",
       "Social Activities",
       "Room Location Preferences",
-      "Similar Interests",
     ],
   })
 
@@ -974,7 +973,7 @@ export default function ProfileCreatePage() {
               />
               <p className="text-sm text-gray-500 mt-1">{formData.additionalDetails.length}/500 characters</p>
               <p className="text-sm text-blue-600 mt-2">
-                These details will be used for AI-powered compatibility matching
+                This is shown on your profile so other students can get to know you — it isn't used to calculate your match score.
               </p>
             </div>
           </div>
